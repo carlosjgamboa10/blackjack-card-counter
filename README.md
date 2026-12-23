@@ -14,6 +14,7 @@ Take note of TODOs in main.py.
 Open `blitz21/index.html` in a browser. Place each card with keys 1-4 or a tap; the coach suggests or checks your moves.
 It is for practice, not for live help in matches against other people.
 
+* Cheat sheet: open `blitz21/cheatsheet.html`; rebuild its numbers with `node blitz21/cheatsheet.js` (about 2 minutes)
 * Tests: `node --test blitz21/test.js`
 * Compare strategies: `node blitz21/simulate.js [games] [playouts] [cards played]`
 

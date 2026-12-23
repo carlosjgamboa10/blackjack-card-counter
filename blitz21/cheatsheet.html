@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>21 cheat sheet</title>
+<meta name="claude:search" content="A cheat sheet for a four-column game of 21. For each card from ace to king it lists which column totals to put it on, best first, followed by the full table of values and test scores from bot games. Dark green card table look. Also: blackjack solitaire strategy chart.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --ink: #f3efe4; --dim: #a9bcb4; --felt: #12382f; --well: #0c2923; --line: #2b5a4d; --gold: #f0b94a; --red: #c3352b; --bad: #ff9a8b; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--felt); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 38px; line-height: 1.05; margin: 0 0 8px; }
+  h2 { font-size: 24px; line-height: 1.2; margin: 40px 0 8px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  ol { margin: 16px 0 0; padding-left: 24px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+  .dim { color: var(--dim); }
+  .row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .card { background: #fdfbf5; color: #1d1d1d; border-radius: 6px; height: 84px; padding: 4px 8px; font-weight: 700; font-size: 26px; line-height: 1.2; }
+  .card.small { font-size: 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .chip { border-radius: 8px; padding: 3px 10px; background: var(--well); border: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
+  .chip small { font-weight: 400; font-size: 13px; }
+  .top { background: var(--gold); border-color: var(--gold); color: #1d1d1d; }
+  .last .chip { font-weight: 400; color: var(--dim); padding: 1px 8px; font-size: 14px; }
+  .last .bust { color: var(--bad); border-color: var(--bad); }
+  .bar { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
+  .bar i { display: inline-block; height: 26px; background: var(--dim); border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 8px; }
+  .bar.me i { background: var(--gold); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child { text-align: left; position: sticky; left: 0; background: var(--felt); white-space: nowrap; font-weight: 600; }
+  td.good { background: #8a6418; color: #fff; }
+  td.poor { color: var(--bad); }
+  td.rare { opacity: .55; }
+</style>
+</head>
+<body>
+<main>
+  <h1>21 cheat sheet</h1>
+  <p>Find the card you were dealt, then use the first spot in its list that you have on the table. The numbers are column totals before you add the card.</p>
+  <ol>
+    <li><b>Take 1000, 600 or 400 whenever you can.</b></li>
+    <li><b>Build columns to exactly 11.</b> 16 of the 52 cards are worth 10, and each one turns 11 into 21.</li>
+    <li><b>Don't cover an 11 with a small card.</b> It is one of the worst moves in the data, except when the 11 already has three cards.</li>
+    <li><b>Feed three-card columns.</b> Two more cards that fit give you at least 800.</li>
+    <li><b>Your first bust is cheap and your third ends the game.</b> Using one early can beat ruining a good column.</li>
+  </ol>
+
+  <h2>Where to put each card</h2>
+  <p class="dim">Gold spots are the strongest. "3 cards" means the column already holds three cards. "Soft" means an ace is counting as 11. Spots after "Last resort" lose value, so use them only when nothing earlier fits. Spots that rarely came up are only in the full table below.</p>
+  <div id="cards"></div>
+
+  <h2>How it scored on new decks</h2>
+  <p id="how"></p>
+  <div id="bars"></div>
+  <p class="dim" id="slow"></p>
+
+  <h2>Every number</h2>
+  <p class="dim">Rough points gained or lost by putting the card (across) on the column (down), compared with your other choices. Highest number wins. Faded numbers came up fewer than 60 times, so trust them less. A dash means it never came up, or the card scores or busts there.</p>
+  <div class="scroll"><table id="grid"></table></div>
+</main>
+<script src="sheet-data.js"></script>
+<script>
+{
+  const { sheet, seen, results, games, decisions, tests } = SheetData;
+  const RARE = 60;
+  const FACES = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10 J Q K"];
+  const n = (x) => x.toLocaleString("en-US");
+  const add = (parent, tag, className, text) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  const spots = {};
+  for (const key in sheet) {
+    const [spot, card] = key.split("|");
+    if (card) (spots[card] ??= []).push({ spot, value: sheet[key], seen: seen[key] });
+  }
+  const label = (spot) => spot === "soft 11" ? "lone ace" : spot === "empty" ? "empty column" : spot;
+  function chip(parent, { spot, value }, className = "") {
+    const [main, three] = label(spot).split(" (");
+    const el = add(parent, "span", `chip ${className}`, main);
+    if (three) add(el, "small", "", " 3 cards");
+    el.title = `${value > 0 ? "+" : ""}${value}`;
+  }
+
+  FACES.forEach((face, i) => {
+    const row = add(document.getElementById("cards"), "div", "row");
+    add(row, "div", `card${face.length > 2 ? " small" : ""}`, face);
+    const lists = add(row, "div");
+    const all = [...spots[i + 1].filter((s) => s.seen >= RARE),
+      { spot: "score 800", value: sheet["score 800"] },
+      { spot: "bust 1", value: sheet["bust 1"] }, { spot: "bust 2", value: sheet["bust 2"] }]
+      .filter((s) => !(s.spot.startsWith("bust") && i === 0)) // an ace can only bust a hard 21, which never stays on the table
+      .sort((a, b) => b.value - a.value);
+    const name = (s) => ({ "score 800": "any 4-card column it fits", "bust 1": "take 1st bust", "bust 2": "take 2nd bust" }[s.spot] || s.spot);
+    const good = add(lists, "div", "chips"), last = add(lists, "div", "chips last");
+    add(last, "span", "dim", "Last resort:");
+    for (const s of all) {
+      if (s.value >= 0) chip(good, { ...s, spot: name(s) }, s.value >= 150 ? "top" : "");
+      else chip(last, { ...s, spot: name(s) }, s.spot.startsWith("bust") ? "bust" : "");
+    }
+  });
+
+  const full = results.filter((r) => r.maxCards === 52), slow = results.filter((r) => r.maxCards === 40);
+  const NAMES = { random: "Random column", closest: "Closest to 21", sheet: "This cheat sheet", coach: "Computer coach" };
+  const max = Math.max(...full.map((r) => r.mean));
+  document.getElementById("how").textContent = `Bots learned these numbers from ${n(decisions)} decisions in ${n(games)} games, each with its own shuffled 52-card deck. Then each player below played the same ${n(tests)} new decks. The cheat sheet player used only the numbers on this page. Average score with the whole deck played:`;
+  for (const r of full) {
+    const bar = add(document.getElementById("bars"), "div", `bar${r.player === "sheet" ? " me" : ""}`);
+    add(bar, "span", "", NAMES[r.player]);
+    const track = add(bar, "div");
+    add(track, "i").style.width = `calc((100% - 70px) * ${r.mean / max})`;
+    add(track, "b", "", n(r.mean));
+  }
+  const at = (list, p) => list.find((r) => r.player === p);
+  document.getElementById("slow").textContent = `If you only get through 40 cards, the sheet averages ${n(at(slow, "sheet").mean)}. With the whole deck, the sheet still lost ${at(full, "sheet").busted}% of games to three busts. The coach scores higher because it also tracks which cards are left and recalculates every move.`;
+
+  const grid = document.getElementById("grid");
+  const head = add(add(grid, "thead"), "tr");
+  ["Column", ...FACES.slice(0, 9), "10-K"].forEach((t) => add(head, "th", "", t));
+  const rows = [...new Set(Object.keys(sheet).filter((k) => k.includes("|")).map((k) => k.split("|")[0]))];
+  const order = (s) => (s === "empty" ? -1 : (s.includes("3 cards") ? 100 : 0) + (s.startsWith("soft") ? 200 : 0) + Number(s.match(/\d+/)[0]));
+  const body = add(grid, "tbody");
+  for (const spot of rows.sort((a, b) => order(a) - order(b))) {
+    const tr = add(body, "tr");
+    add(tr, "th", "", label(spot));
+    for (let c = 1; c <= 10; c++) {
+      const key = `${spot}|${c}`, v = sheet[key];
+      add(tr, "td", v === undefined ? "" : `${v >= 150 ? "good" : v < 0 ? "poor" : ""}${seen[key] < RARE ? " rare" : ""}`, v === undefined ? "–" : v);
+    }
+  }
+  for (const [key, name] of [["score 1000", "Scores 1000"], ["score 600", "Scores 600"], ["score 400", "Scores 400"], ["score 800", "Scores 800"], ["bust 1", "1st bust"], ["bust 2", "2nd bust"], ["bust 3", "3rd bust"]]) {
+    const tr = add(body, "tr");
+    add(tr, "th", "", name);
+    const td = add(tr, "td", sheet[key] < 0 ? "poor" : "good", `${sheet[key]}, whatever the card`);
+    td.colSpan = 10; td.style.textAlign = "left";
+  }
+}
+</script>
+</body>
+</html>
