@@ -34,6 +34,36 @@ function follow(sheet, view) {
   return best;
 }
 
+// The quick system: the first rule that matches any column wins. Same wording as the page.
+const QUICK = [
+  ["Score 1000, 600 or 400", (o) => o.points >= 400 && o.points !== 800],
+  ["Make exactly 11", (o) => !o.bust && o.after === 11 && !o.softAfter],
+  ["Score 800 with a fifth card", (o) => o.points === 800],
+  ["Add to a three-card column that stays at 21 or less", (o) => !o.bust && o.held === 3],
+  ["Add to a column with an ace counting as 11, unless the ace is alone", (o) => !o.bust && o.soft && o.held > 1 && o.card !== 10],
+  ["Start an empty column", (o) => o.held === 0],
+  ["Add to a column under 11, if that takes it past 11", (o) => !o.bust && !o.soft && o.total < 11 && o.after > 11],
+  ["Add to any other column under 11", (o) => !o.bust && !o.soft && o.total < 11],
+  ["Take a bust, if it is your first or second", (o) => o.bust && o.busts < 2],
+  ["Anything that does not bust, except on an 11", (o) => !o.bust && o.total !== 11],
+  ["Anything that does not bust", (o) => !o.bust],
+  ["Take the third bust", () => true],
+];
+
+function quickRule(view) {
+  const options = view.columns.map((col, column) => {
+    const r = Engine.place(col, view.card);
+    return {
+      column, card: view.card, busts: view.busts, held: col.length, total: Engine.total(col), soft: soft(col),
+      points: r.points, bust: r.bust, after: r.sum, softAfter: soft(r.cards),
+    };
+  }).sort((a, b) => b.total - a.total); // ties go to the higher column
+  for (let rule = 0; ; rule++) {
+    const match = options.find(QUICK[rule][1]);
+    if (match) return { rule, column: match.column };
+  }
+}
+
 // Play games and note what the coach thought every option was worth.
 function collect({ from, games, sheet, playouts }) {
   const coach = makeCoach();
@@ -82,6 +112,7 @@ function job(data) {
     random: (v, random) => Math.floor(random() * 4),
     closest,
     sheet: (v) => follow(data.sheet, v),
+    quick: (v) => quickRule(v).column,
     coach: (v, random, cardsLeft) => coach.advise(v, { playouts: 400, random, cardsLeft }).best,
   }[data.player];
   return run(player, data.games, data.from, data.maxCards);
@@ -114,7 +145,7 @@ async function main() {
   // Round two follows the sheet itself, so it also learns the spots its own play leads to.
   const notes = first.concat(await learn(100_000, games, fit(first).sheet));
   const { sheet, seen } = fit(notes);
-  const jobs = [52, 40].flatMap((maxCards) => ["random", "closest", "sheet", "coach"].map((player) => (
+  const jobs = [52, 40].flatMap((maxCards) => ["random", "closest", "quick", "sheet", "coach"].map((player) => (
     { kind: "test", player, sheet, games: tests, from: TEST_SEED, maxCards })));
   const results = (await pool(jobs)).map((r, i) => ({
     player: jobs[i].player, maxCards: jobs[i].maxCards,
@@ -125,6 +156,6 @@ async function main() {
   fs.writeFileSync(path.join(__dirname, "sheet-data.js"), `globalThis.SheetData = ${JSON.stringify(out)};\nif (typeof module !== "undefined") module.exports = globalThis.SheetData;\n`);
 }
 
-module.exports = { entry, follow, fit };
+module.exports = { entry, follow, fit, QUICK, quickRule };
 if (!isMainThread) parentPort.postMessage(job(workerData));
 else if (require.main === module) main();
