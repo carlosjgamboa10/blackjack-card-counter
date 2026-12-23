@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const Engine = require("./engine.js");
 const { makeCoach } = require("./coach.js");
-const { entry, follow, quickRule } = require("./cheatsheet.js");
+const { choose } = require("./rules.js");
 const { run, closest, seeded } = require("./simulate.js");
 
 const card = (rank) => ({ rank, suit: "♠", value: Engine.value(rank) });
@@ -84,38 +84,30 @@ test("shuffles are fair: every card is equally likely in every position", () => 
   assert.ok(Math.abs(chi - freedom) < 5 * Math.sqrt(2 * freedom), `chi-square ${chi}`);
 });
 
-test("cheat sheet describes columns and takes the highest number", () => {
-  assert.equal(entry([10, 4], 2, 0), "14|2");
-  assert.equal(entry([5, 4, 5], 2, 0), "14 (3 cards)|2");
-  assert.equal(entry([1, 5], 2, 0), "soft 16|2");
-  assert.equal(entry([10, 5], 6, 0), "score 400");
-  assert.equal(entry([10, 6], 10, 1), "bust 2");
-  const view = { columns: [[10, 4], [], [10, 6], [9]], card: 2, busts: 0 };
-  assert.equal(follow({ "14|2": -100, "empty|2": 40, "16|2": -200, "9|2": 90 }, view), 3);
+test("rules pick in the printed order", () => {
+  const pick = (columns, card, busts = 0) => choose({ columns, card, busts }).column;
+  assert.equal(pick([[2, 3, 4, 5], [5], [10, 5], []], 6), 0); // 800 scores more than 400
+  assert.equal(pick([[5], [10, 5], [], []], 6), 1); // score before 11
+  assert.equal(pick([[2, 3, 4], [5], [], []], 6), 1); // 11 before a three-card column
+  assert.equal(pick([[9], [4], [2, 3, 4], [10, 6]], 10), 1); // ten: lowest column, before three cards
+  assert.equal(pick([[9], [], [2, 3, 4], [10, 6]], 10), 1); // ten: empty first
+  assert.equal(pick([[2, 2], [2, 3, 8], [], []], 3), 1); // three cards before two
+  assert.equal(pick([[], [2, 2], [], []], 3), 1); // two cards before empty
+  assert.equal(pick([[1, 5], [], [10], [10]], 2), 1); // empty before ace column
+  assert.equal(pick([[10, 3], [6], [10, 7], [10, 7]], 2), 0); // 2 on a 13 before a column under 11
+  assert.equal(pick([[10, 4], [10, 7], [10, 9], [10, 9]], 3), 0); // 17 or less
+  assert.equal(pick([[10, 6], [2, 3, 4, 10], [10, 7], [5, 6]], 9), 2); // bust, but not the four-card column
+  assert.equal(pick([[10, 6], [10, 9], [10, 7], [5, 6]], 3, 2), 2); // no third bust, leave the 11 alone
 });
 
-test("printed cheat sheet beats closest-to-21 on new decks", () => {
-  const { sheet } = require("./sheet-data.js");
-  const sheeted = run((v) => follow(sheet, v), 1000, 9_000_000);
-  const simple = run(closest, 1000, 9_000_000);
-  assert.ok(sheeted.mean - sheeted.error > simple.mean + simple.error, `${sheeted.mean} vs ${simple.mean}`);
+test("ties avoid matching another column's total", () => {
+  // 6 on the 10 makes 16, which matches; 6 on the 9 makes 15.
+  assert.equal(choose({ columns: [[10], [9], [10, 6], [10, 6]], card: 6, busts: 0 }).column, 1);
+  assert.equal(choose({ columns: [[10], [9], [10, 7], [10, 7]], card: 6, busts: 0 }).column, 0);
 });
 
-test("quick rules pick in the printed order", () => {
-  const pick = (columns, card, busts = 0) => quickRule({ columns, card, busts }).column;
-  assert.equal(pick([[10, 5], [5], [], []], 6), 0); // 21 before 11
-  assert.equal(pick([[2, 3, 4, 5], [5], [], []], 6), 1); // 11 before 800
-  assert.equal(pick([[2, 3, 4, 5], [2, 3, 4], [], []], 3), 0); // 800 before a third-card column
-  assert.equal(pick([[5, 4, 5], [1, 5], [], []], 2), 0); // three cards before ace columns
-  assert.equal(pick([[1, 5], [], [8], [2]], 2), 0); // ace column before empty
-  assert.equal(pick([[10], [], [8], [2]], 2), 1); // empty before under 11
-  assert.equal(pick([[10], [9], [2], [10, 5]], 4), 0); // past 11, higher column wins the tie
-  assert.equal(pick([[10, 4], [10, 3], [10, 6], [5, 6]], 9), 2); // first bust on the highest column
-  assert.equal(pick([[10, 6], [10, 9], [10, 7], [5, 6]], 3, 2), 2); // no third bust, and leave the 11 alone
-});
-
-test("quick rules clearly beat closest-to-21 on new decks", () => {
-  const ruled = run((v) => quickRule(v).column, 1000, 9_000_000);
+test("rules clearly beat closest-to-21 on new decks", () => {
+  const ruled = run((v) => choose(v).column, 1000, 9_000_000);
   const simple = run(closest, 1000, 9_000_000);
   assert.ok(ruled.mean - ruled.error > simple.mean + simple.error, `${ruled.mean} vs ${simple.mean}`);
 });

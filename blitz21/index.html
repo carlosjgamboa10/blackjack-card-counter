@@ -47,9 +47,15 @@
     <button id="start" type="button">Start game</button>
     <label>Coach
       <select id="mode">
-        <option value="before">Shows best move</option>
+        <option value="before">Shows the move</option>
         <option value="after">Checks my move</option>
         <option value="off">Off until the end</option>
+      </select>
+    </label>
+    <label>Advice
+      <select id="teacher">
+        <option value="rules">Cheat sheet</option>
+        <option value="coach">Computer</option>
       </select>
     </label>
     <label><input type="checkbox" id="counts" checked> Cards left</label>
@@ -58,6 +64,7 @@
 </main>
 <script src="engine.js"></script>
 <script src="coach.js"></script>
+<script src="rules.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const coach = Coach.makeCoach();
@@ -79,8 +86,14 @@
     if (game.over) return;
     const used = Engine.GAME_SECONDS - secondsLeft();
     const pace = stats.moves >= 5 ? used / stats.moves : DEFAULT_PACE;
-    advice = coach.advise(Engine.visible(game), { cardsLeft: Math.floor(secondsLeft() / pace) });
+    const view = Engine.visible(game);
+    advice = coach.advise(view, { cardsLeft: Math.floor(secondsLeft() / pace) });
+    const { rule, column } = Rules.choose(view);
+    advice.rules = { best: column, why: `${rule.name} ${rule.more}`.trim() };
   }
+
+  const shown = () => ($("teacher").value === "rules" ? advice.rules : advice);
+  const sameCards = (a, b) => a.map((c) => c.value).sort().join() === b.map((c) => c.value).sort().join();
 
   function start() {
     game = Engine.newGame();
@@ -94,17 +107,17 @@
   function choose(column) {
     if (!game || game.over) return;
     if (secondsLeft() <= 0) return tick();
-    const picked = advice;
-    const cost = Math.max(0, picked.expected[picked.best] - picked.expected[column]);
-    const agreed = cost < 1; // columns with the same cards are equally good
+    const picked = shown();
+    const cost = Math.max(0, advice.expected[advice.best] - advice.expected[column]);
+    const agreed = sameCards(game.columns[column], game.columns[picked.best]); // same cards, same move
+    const teacher = $("teacher").value === "rules" ? "cheat sheet" : "computer";
     const result = Engine.play(game, column);
     stats.moves += 1;
     stats.lost += cost;
     if (agreed) stats.matched += 1;
     message = result.points ? `+${result.points}: ${result.reason}.` : result.bust ? `Bust at ${result.sum}.` : "";
     if ($("mode").value === "after") {
-      message += agreed ? " Same as the coach."
-        : ` Coach preferred column ${picked.best + 1}: ${picked.why} (about ${Math.round(cost)} points better on average).`;
+      message += agreed ? ` Same as the ${teacher}.` : ` The ${teacher} says column ${picked.best + 1}: ${picked.why}`;
     }
     think();
     draw();
@@ -131,17 +144,17 @@
     if (!game) lines.push(node("p", "", "Put each card in a column. Press 1 to 4, or tap."),
       node("p", "dim", "21 = 400 · three 7s = 600 · five cards = 800 · five cards making 21 = 1000"));
     if (game && message) lines.push(node("p", show ? "dim" : "", message.trim()));
-    if (show) lines.push(node("p", "", `Column ${advice.best + 1}: ${advice.why}`));
+    if (show) lines.push(node("p", "", `Column ${shown().best + 1}: ${shown().why}`));
     if (game?.over) {
       lines.push(node("p", "", `${game.over}. Final score ${game.score}.`));
       if (stats.moves) lines.push(node("p", "dim",
-        `Matched the coach on ${stats.matched} of ${stats.moves} cards.${stats.matched < stats.moves ? ` By the coach's estimate, your other choices cost about ${Math.round(stats.lost)} points in total.` : ""}`));
+        `You matched the advice on ${stats.matched} of ${stats.moves} cards. The computer estimates about ${Math.round(stats.lost)} points were left on the table.`));
     }
     $("advice").replaceChildren(...lines);
 
     $("columns").replaceChildren(...Array.from({ length: Engine.COLUMNS }, (_, c) => {
       const cards = game ? game.columns[c] : [];
-      const el = node("button", `column${show && advice.best === c ? " best" : ""}`);
+      const el = node("button", `column${show && shown().best === c ? " best" : ""}`);
       const sum = Engine.total(cards.map((x) => x.value));
       el.type = "button";
       el.disabled = !playing;
@@ -165,6 +178,7 @@
 
   $("start").onclick = start;
   $("mode").onchange = draw;
+  $("teacher").onchange = draw;
   $("counts").onchange = draw;
   document.addEventListener("keydown", (e) => {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && "1234".includes(e.key) && e.target.tagName !== "SELECT") choose(Number(e.key) - 1);
