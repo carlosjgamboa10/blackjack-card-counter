@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>21 Trainer</title>
+<style>
+  :root { --ink: #f3efe4; --dim: #a9bcb4; --felt: #12382f; --well: #0c2923; --line: #2b5a4d; --gold: #f0b94a; --red: #c3352b; --bad: #ff9a8b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--felt); color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
+  header { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  header b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  header span, .dim { color: var(--dim); font-size: 14px; }
+  .urgent { color: var(--bad); }
+  #now { display: flex; gap: 16px; align-items: center; min-height: 104px; }
+  #advice { flex: 1; }
+  #advice p { margin: 0 0 4px; }
+  .card { background: #fdfbf5; color: #1d1d1d; border-radius: 6px; width: 100%; max-width: 72px; height: 44px; padding: 3px 8px; font-weight: 700; font-size: 18px; box-shadow: 0 1px 3px #0008; }
+  .card.red { color: var(--red); }
+  .card.big { width: 72px; flex: none; height: 100px; font-size: 30px; }
+  #columns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .column { font: inherit; color: inherit; background: var(--well); border: 2px solid var(--line); border-radius: 10px; min-height: 240px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; touch-action: manipulation; }
+  .column:disabled { cursor: default; opacity: .7; }
+  .column.best { border-color: var(--gold); }
+  .column strong { font-size: 22px; min-height: 30px; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .bar button, select { font: inherit; min-height: 44px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--well); color: var(--ink); }
+  .bar #start { background: var(--gold); border-color: var(--gold); color: #1d1d1d; font-weight: 700; }
+  #left { display: grid; grid-template-columns: repeat(10, 1fr); text-align: center; }
+  #left b { display: block; font-size: 18px; }
+  #left span { color: var(--dim); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><b id="score">0</b><span>points</span></div>
+    <div><b id="clock">3:00</b><span>time left</span></div>
+    <div><b id="busts">0 / 3</b><span>busts</span></div>
+  </header>
+  <div id="now"><div id="card"></div><div id="advice" aria-live="polite"></div></div>
+  <div id="columns"></div>
+  <div class="bar">
+    <button id="start" type="button">Start game</button>
+    <label>Coach
+      <select id="mode">
+        <option value="before">Shows best move</option>
+        <option value="after">Checks my move</option>
+        <option value="off">Off until the end</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="counts" checked> Cards left</label>
+  </div>
+  <div id="left"></div>
+</main>
+<script src="engine.js"></script>
+<script src="coach.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const coach = Coach.makeCoach();
+  const DEFAULT_PACE = 3; // seconds per card, until we have seen the player's own pace
+  let game = null, advice = null, endsAt = 0, message = "", stats;
+
+  const secondsLeft = () => Math.max(0, (endsAt - Date.now()) / 1000);
+  const node = (tag, className, text) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+  const cardNode = (card, big) =>
+    node("div", `card${big ? " big" : ""}${"♥♦".includes(card.suit) ? " red" : ""}`, card.rank + card.suit);
+
+  function think() {
+    advice = null;
+    if (game.over) return;
+    const used = Engine.GAME_SECONDS - secondsLeft();
+    const pace = stats.moves >= 5 ? used / stats.moves : DEFAULT_PACE;
+    advice = coach.advise(Engine.visible(game), { cardsLeft: Math.floor(secondsLeft() / pace) });
+  }
+
+  function start() {
+    game = Engine.newGame();
+    endsAt = Date.now() + Engine.GAME_SECONDS * 1000;
+    stats = { moves: 0, matched: 0, lost: 0 };
+    message = "";
+    think();
+    draw();
+  }
+
+  function choose(column) {
+    if (!game || game.over) return;
+    if (secondsLeft() <= 0) return tick();
+    const picked = advice;
+    const cost = Math.max(0, picked.expected[picked.best] - picked.expected[column]);
+    const agreed = cost < 1; // columns with the same cards are equally good
+    const result = Engine.play(game, column);
+    stats.moves += 1;
+    stats.lost += cost;
+    if (agreed) stats.matched += 1;
+    message = result.points ? `+${result.points}: ${result.reason}.` : result.bust ? `Bust at ${result.sum}.` : "";
+    if ($("mode").value === "after") {
+      message += agreed ? " Same as the coach."
+        : ` Coach preferred column ${picked.best + 1}: ${picked.why} (about ${Math.round(cost)} points better on average).`;
+    }
+    think();
+    draw();
+  }
+
+  function tick() {
+    if (!game || game.over) return;
+    const left = secondsLeft();
+    if (left <= 0) { game.over = "Time's up"; advice = null; message = ""; draw(); return; }
+    const s = Math.ceil(left);
+    $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    $("clock").className = s <= 20 ? "urgent" : "";
+  }
+
+  function draw() {
+    const playing = game && !game.over;
+    const show = playing && $("mode").value === "before";
+    $("score").textContent = game ? game.score : 0;
+    $("busts").textContent = `${game ? game.busts : 0} / ${Engine.MAX_BUSTS}`;
+    $("start").textContent = game ? "New game" : "Start game";
+    $("card").replaceChildren(...(playing ? [cardNode(game.current, true)] : []));
+
+    const lines = [];
+    if (!game) lines.push(node("p", "", "Put each card in a column. Press 1 to 4, or tap."),
+      node("p", "dim", "21 = 400 · three 7s = 600 · five cards = 800 · five cards making 21 = 1000"));
+    if (game && message) lines.push(node("p", show ? "dim" : "", message.trim()));
+    if (show) lines.push(node("p", "", `Column ${advice.best + 1}: ${advice.why}`));
+    if (game?.over) {
+      lines.push(node("p", "", `${game.over}. Final score ${game.score}.`));
+      if (stats.moves) lines.push(node("p", "dim",
+        `Matched the coach on ${stats.matched} of ${stats.moves} cards.${stats.matched < stats.moves ? ` By the coach's estimate, your other choices cost about ${Math.round(stats.lost)} points in total.` : ""}`));
+    }
+    $("advice").replaceChildren(...lines);
+
+    $("columns").replaceChildren(...Array.from({ length: Engine.COLUMNS }, (_, c) => {
+      const cards = game ? game.columns[c] : [];
+      const el = node("button", `column${show && advice.best === c ? " best" : ""}`);
+      const sum = Engine.total(cards.map((x) => x.value));
+      el.type = "button";
+      el.disabled = !playing;
+      el.setAttribute("aria-label", `Column ${c + 1}, total ${sum}, ${cards.length} cards`);
+      el.append(node("span", "dim", String(c + 1)), node("strong", "", cards.length ? sum : ""), ...cards.map((x) => cardNode(x)));
+      el.onclick = () => choose(c);
+      return el;
+    }));
+
+    $("left").hidden = !$("counts").checked;
+    $("left").style.display = $("counts").checked ? "" : "none";
+    const unseen = Array(11).fill(0);
+    for (const card of game ? game.deck : Engine.newDeck()) unseen[card.value] += 1;
+    $("left").replaceChildren(...unseen.slice(1).map((n, i) => {
+      const el = node("div");
+      el.append(node("b", "", n), node("span", "", i === 0 ? "A" : i === 9 ? "10-K" : i + 1));
+      return el;
+    }));
+    tick();
+  }
+
+  $("start").onclick = start;
+  $("mode").onchange = draw;
+  $("counts").onchange = draw;
+  document.addEventListener("keydown", (e) => {
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && "1234".includes(e.key) && e.target.tagName !== "SELECT") choose(Number(e.key) - 1);
+  });
+  setInterval(tick, 200);
+  draw();
+</script>
+</body>
+</html>
