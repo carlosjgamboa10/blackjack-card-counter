@@ -10,6 +10,15 @@ Includes both relative and true count, as well as a GUI.
 
 Take note of TODOs in main.py.
 
+## Four-column 21 trainer
+Open `blitz21/index.html` in a browser. Place each card with keys 1-4 or a tap; the cheat sheet or the computer coach suggests or checks your moves.
+It is for practice, not for live help in matches against other people.
+
+* Cheat sheet: open `blitz21/cheatsheet.html`; its rules live in `blitz21/rules.js`
+* Refresh its scores: `node blitz21/backtest.js [games]`
+* Tests: `node --test blitz21/test.js`
+* Compare strategies: `node blitz21/simulate.js [games] [playouts] [cards played]`
+
 Thank you to our contributors!
 
 

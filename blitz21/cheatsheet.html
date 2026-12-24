@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>21 cheat sheet</title>
+<meta name="claude:search" content="A cheat sheet for a four-column game of 21: a short list of rules in priority order for where to put each card, a small table of totals that make 21 and 11, and test scores from computer-played games. Dark green card table look. Also: blackjack solitaire strategy, 21 rules.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --ink: #f3efe4; --dim: #a9bcb4; --felt: #12382f; --well: #0c2923; --line: #2b5a4d; --gold: #f0b94a; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--felt); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 38px; line-height: 1.05; margin: 0 0 8px; }
+  h2 { font-size: 24px; line-height: 1.2; margin: 40px 0 8px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  ol { margin: 16px 0 0; padding-left: 24px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+  .dim { color: var(--dim); }
+  .tie { margin-top: 16px; padding: 12px 14px; background: var(--well); border-radius: 8px; }
+  .bar { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
+  .bar i { display: inline-block; height: 26px; background: var(--dim); border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 8px; }
+  .bar.me i { background: var(--gold); }
+  table { border-collapse: collapse; width: 100%; max-width: 480px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>21 cheat sheet</h1>
+  <p>For every card, start at rule 1 and use the first one that fits.</p>
+  <ol id="rules"></ol>
+  <p class="tie"><b>Two columns fit the same rule?</b> Don't leave two columns on the same total. If that doesn't settle it, use the higher column (for tens, the lower one).</p>
+  <p class="dim">A "ten" is any 10, J, Q or K. An ace counts as 11 unless that would go over 21, and totals include it that way. "Fits" means the column stays at 21 or less.</p>
+
+  <h2>Totals to look for</h2>
+  <p class="dim">Rules 1 and 2 are most of your score, so learn these pairs first.</p>
+  <table id="pairs"></table>
+
+  <h2>How it scored on new decks</h2>
+  <p id="how"></p>
+  <div id="bars"></div>
+  <p class="dim" id="slow"></p>
+</main>
+<script src="engine.js"></script>
+<script src="rules.js"></script>
+<script src="results.js"></script>
+<script>
+{
+  const n = (x) => x.toLocaleString("en-US");
+  const add = (parent, tag, className, text) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  for (const rule of Rules.RULES.filter((r) => !r.hidden)) {
+    const li = add(document.getElementById("rules"), "li");
+    add(li, "b", "", rule.name);
+    li.append(` ${rule.more}`);
+  }
+
+  const pairs = document.getElementById("pairs");
+  const head = add(add(pairs, "thead"), "tr");
+  ["Your card", "Makes 21 on", "Makes 11 on"].forEach((t) => add(head, "th", "", t));
+  const body = add(pairs, "tbody");
+  ["A", 2, 3, 4, 5, 6, 7, 8, 9, "10 J Q K"].forEach((face, i) => {
+    const v = i + 1, tr = add(body, "tr");
+    add(tr, "th", "", face);
+    add(tr, "td", "", v === 1 ? "10 or 20" : v === 10 ? "11" : String(21 - v));
+    add(tr, "td", "", v === 1 || v === 10 ? "–" : String(11 - v));
+  });
+
+  const { games, results } = Results;
+  const full = results.filter((r) => r.maxCards === 52), slow = results.filter((r) => r.maxCards === 40);
+  const at = (list, p) => list.find((r) => r.player === p);
+  const NAMES = { random: "Random column", closest: "Closest to 21", rules: "These rules", coach: "Computer" };
+  const max = Math.max(...full.map((r) => r.mean));
+  document.getElementById("how").textContent = `Each player played the same ${n(games)} freshly shuffled 52-card decks, none of them used to find the rules. Average score with the whole deck played:`;
+  for (const r of full) {
+    const bar = add(document.getElementById("bars"), "div", `bar${r.player === "rules" ? " me" : ""}`);
+    add(bar, "span", "", NAMES[r.player]);
+    const track = add(bar, "div");
+    add(track, "i").style.width = `calc((100% - 70px) * ${r.mean / max})`;
+    add(track, "b", "", n(r.mean));
+  }
+  document.getElementById("slow").textContent = `If you only get through 40 cards, the rules average ${n(at(slow, "rules").mean)}, so speed matters: the whole deck in 3 minutes is about 3.5 seconds per card. Even with perfect play of the rules, ${at(full, "rules").busted}% of full-deck games ended on three busts. The computer scores higher because it tracks every card left and plans ahead.`;
+}
+</script>
+</body>
+</html>
